@@ -8,14 +8,14 @@
     "cpu_hit": 8
   },
   "gpu-cpu-lru-async": {
+    "d2h_hit": 1,
     "miss": 4,
-    "cpu_hit": 7,
-    "d2h_hit": 1
+    "cpu_hit": 7
   },
   "gpu-cpu-lru-async-prefetch": {
-    "miss": 4,
+    "d2h_hit": 1,
     "prefetch_hit": 5,
-    "cpu_hit": 2,
-    "d2h_hit": 1
+    "miss": 4,
+    "cpu_hit": 2
   }
 }

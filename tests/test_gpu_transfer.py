@@ -219,3 +219,23 @@ def test_prefetched_entry_is_pinned_until_acquired():
     assert placed in ("d2h", "cpu") and m.stats["release_no_room"] == 1
     assert m.entries["a"].state in (State.H2D, State.GPU)
     assert m.acquire("a", list(range(901))).action == "prefetch_hit"
+
+
+def test_pinned_pool_real_footprint_stays_within_capacity():
+    """Freed pinned memory must go back to the OS, not pile up in PyTorch's host cache."""
+    from kvtier.pinned_pool import PinnedPool, process_rss
+
+    rss = lambda: sum(process_rss().values())  # noqa: E731  (RssAnon + RssShmem)
+    base = rss()
+    cap = 512 << 20
+    pool = PinnedPool(cap)
+    rng = random.Random(0)
+    for _ in range(40):
+        b = pool.alloc(rng.randint(8, 240) << 20)  # many different size classes
+        assert b is not None
+        b.tensor[::4096].fill_(1)  # touch pages so they are resident
+        pool.free(b)
+        assert pool.reserved_bytes <= cap
+    grown = rss() - base
+    assert grown <= cap + (64 << 20), grown / 2**20
+    pool.clear()

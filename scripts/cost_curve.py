@@ -40,7 +40,7 @@ def timed(fn, reps):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--lengths", default="128,256,512,1024,2048,4096,8192,16384")
+    ap.add_argument("--lengths", default="128,256,512,1024,2048,4096,8192")
     ap.add_argument("--reps", type=int, default=7)
     ap.add_argument("--turn", type=int, default=256)
     ap.add_argument("--out", default="results/cost_curve")
@@ -50,10 +50,16 @@ def main():
         ad = ModelAdapter()
         g = torch.Generator().manual_seed(0)
         rows = []
+        lengths = [int(x) for x in args.lengths.split(",")]
+        max_bytes = max(lengths) * ad.bytes_per_token
+        # One host buffer of each kind, reused for every length (see pinned_pool.py:
+        # freed pinned memory is cached by PyTorch, per-length buffers piled up).
+        pinned_all = torch.empty(max_bytes, dtype=torch.uint8, pin_memory=True)
+        pageable_all = torch.empty(max_bytes, dtype=torch.uint8)
         warm = torch.randint(1000, 150000, (512,), generator=g).tolist()
         for _ in range(3):
             ad.forward(warm, ad.new_cache())
-        for T in [int(x) for x in args.lengths.split(",")]:
+        for T in lengths:
             ids = torch.randint(1000, 150000, (T + args.turn,), generator=g).tolist()
             hist, turn = ids[:T], ids[T:]
             prefill_ms, prefill_all = timed(lambda: ad.forward(hist, ad.new_cache()), args.reps)
@@ -65,8 +71,8 @@ def main():
 
             lay = KVLayout.of(kv)
             n = lay.total_bytes
-            pinned = torch.empty(n, dtype=torch.uint8, pin_memory=True)
-            pageable = torch.empty(n, dtype=torch.uint8)
+            pinned = pinned_all[:n]
+            pageable = pageable_all[:n]
             gpu_flat = torch.empty(n, dtype=torch.uint8, device="cuda")
 
             def d2h(dst):
@@ -78,10 +84,12 @@ def main():
             for name, buf in [("pinned", pinned), ("pageable", pageable)]:
                 res[f"d2h_{name}_ms"] = timed(lambda: d2h(buf), args.reps)[0]
                 res[f"h2d_{name}_ms"] = timed(lambda: gpu_flat.copy_(buf, non_blocking=True), args.reps)[0]
+            torch._C._host_emptyCache()
             t0 = time.perf_counter()
             tmp = torch.empty(n, dtype=torch.uint8, pin_memory=True)
             res["pin_alloc_ms"] = (time.perf_counter() - t0) * 1e3
             del tmp
+            torch._C._host_emptyCache()
             row = dict(history_tokens=T, kv_bytes=n, prefill_ms=prefill_ms, prefill_samples=prefill_all,
                        turn_tokens=args.turn, turn_cached_ms=cached_ms, turn_recompute_ms=recompute_ms, **res)
             row["h2d_pinned_GBps"] = n / res["h2d_pinned_ms"] / 1e6

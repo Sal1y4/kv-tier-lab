@@ -24,6 +24,7 @@ import torch
 
 from .adapter import ModelAdapter
 from .kv import kv_seq_len
+from .pinned_pool import process_rss
 from .session_cache import SessionCacheManager
 
 
@@ -140,6 +141,8 @@ class Executor:
         )
         if first_logits is not None:
             rec["first_logits"] = first_logits
+        rss = process_rss()
+        rec["rss_anon"], rec["rss_shmem"] = rss.get("RssAnon"), rss.get("RssShmem")
         if cuda:
             rec["peak_allocated"] = torch.cuda.max_memory_allocated(dev)
             rec["peak_reserved"] = torch.cuda.max_memory_reserved(dev)

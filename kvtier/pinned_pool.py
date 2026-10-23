@@ -11,10 +11,19 @@ free list once ``event.query()`` is true.
 
 The capacity covers everything the pool holds: buffers in use, buffers pending
 on an event and idle buffers cached for reuse.
+
+Pitfall (it OOM-killed the lab machine once): ``torch.empty(pin_memory=True)``
+goes through PyTorch's CachingHostAllocator, which (a) rounds every request up
+to a power of two and (b) keeps freed blocks cached instead of returning them
+to the OS. A 130 MB buffer really costs 256 MB, and freeing it changes nothing.
+So the pool allocates ordinary host memory and page-locks it itself with
+``cudaHostRegister``; releasing a buffer ``cudaHostUnregister``s it. The real
+footprint then equals the accounted bytes (tested against /proc RssAnon).
 """
 
 from __future__ import annotations
 
+import weakref
 from collections import defaultdict
 from dataclasses import dataclass
 
@@ -27,6 +36,34 @@ MB = 1 << 20
 class PinnedBuf:
     tensor: torch.Tensor  # flat uint8, pinned
     size: int  # size-class bytes (>= requested)
+    registered: bool = False
+
+    _finalizer: object = None
+
+    @staticmethod
+    def allocate(size: int, pin: bool) -> "PinnedBuf":
+        t = torch.empty(size, dtype=torch.uint8)
+        buf = PinnedBuf(t, size)
+        if pin:
+            err = torch.cuda.cudart().cudaHostRegister(t.data_ptr(), size, 0)
+            if int(err) != 0:
+                raise RuntimeError(f"cudaHostRegister failed: {int(err)} {err}")
+            buf.registered = True
+            # The memory must be unregistered before it goes back to malloc,
+            # even if the pool is garbage-collected without clear(); otherwise
+            # a later allocation at the same address fails as "already registered".
+            buf._finalizer = weakref.finalize(t, _unregister, t.data_ptr())
+        return buf
+
+    def release(self) -> None:
+        if self._finalizer is not None:
+            self._finalizer()  # unregisters exactly once
+        self.registered = False
+        self.tensor = None
+
+
+def _unregister(ptr: int) -> None:
+    torch.cuda.cudart().cudaHostUnregister(ptr)
 
 
 class PinnedPool:
@@ -96,13 +133,13 @@ class PinnedPool:
             k = max((s for s, l in self._free.items() if l), default=None)
             if k is None:
                 return None
-            self._free[k].pop()
+            self._free[k].pop().release()
             self.free_bytes -= k
             self.stats["release_idle"] += 1
-        t = torch.empty(size, dtype=torch.uint8, pin_memory=self.pin)
+        buf = PinnedBuf.allocate(size, self.pin)
         self.in_use_bytes += size
         self.stats["new_alloc"] += 1
-        return PinnedBuf(t, size)
+        return buf
 
     def free(self, buf: PinnedBuf, event: torch.cuda.Event | None = None) -> None:
         self.in_use_bytes -= buf.size
@@ -116,7 +153,34 @@ class PinnedPool:
     def clear(self) -> None:
         for _, ev in self._pending:
             ev.synchronize()
+        for buf, _ in self._pending:
+            buf.release()
+        for lst in self._free.values():
+            for buf in lst:
+                buf.release()
         self._pending.clear()
         self._free.clear()
         self.pending_bytes = 0
         self.free_bytes = 0
+
+
+def process_rss() -> dict:
+    """Resident memory of this process. On WSL2 pinned memory shows up as RssShmem."""
+    out = {}
+    try:
+        with open("/proc/self/status") as f:
+            for line in f:
+                if line.startswith(("RssAnon", "RssShmem")):
+                    k, v = line.split(":")
+                    out[k] = int(v.split()[0]) * 1024
+    except OSError:
+        pass
+    return out
+
+
+def mem_available() -> int:
+    with open("/proc/meminfo") as f:
+        for line in f:
+            if line.startswith("MemAvailable"):
+                return int(line.split()[1]) * 1024
+    return 0
