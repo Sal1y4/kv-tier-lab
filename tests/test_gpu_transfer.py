@@ -43,7 +43,11 @@ def assert_kv_equal(a, b):
 
 def mgr(backend, gpu_tokens, cpu_tokens):
     cfg = CacheConfig(gpu_tokens * BPT, cpu_tokens * BPT, backend)
-    return SessionCacheManager(cfg, ID, make_transfer(backend, "cuda", cfg.cpu_budget_bytes))
+    tr = make_transfer(backend, "cuda", cfg.cpu_budget_bytes)
+    tr.warmup()  # register the pinned arena up front, as the benchmark does;
+    # lazily registering inside the first offload stalls the host long enough
+    # to hide the stream races the tests below are meant to catch.
+    return SessionCacheManager(cfg, ID, tr)
 
 
 def scribble(n_tensors=40, T=512):

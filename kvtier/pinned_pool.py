@@ -112,6 +112,17 @@ class PinnedPool:
         size = self._round(nbytes)
         return any(s >= size for _, s in self._free)
 
+    def can_alloc_chunks(self, chunk_bytes: int, n: int) -> bool:
+        """Would n first-fit allocations of chunk_bytes succeed right now?"""
+        self.warmup()
+        size = self._round(chunk_bytes)
+        need = n
+        for _, s in self._free:
+            need -= s // size
+            if need <= 0:
+                return True
+        return False
+
     def alloc(self, nbytes: int) -> PinnedBuf | None:
         """First-fit allocation; None if no free range is large enough."""
         self.warmup()

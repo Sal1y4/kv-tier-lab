@@ -42,13 +42,25 @@ from .pinned_pool import PinnedBuf, PinnedPool
 @dataclass(eq=False)
 class CpuKV:
     layout: KVLayout
-    flat: torch.Tensor  # flat uint8 host buffer
-    buf: PinnedBuf | None = None  # set when it came from the pinned pool
+    flat: torch.Tensor | None = None  # pageable: one flat uint8 host buffer
+    bufs: list[PinnedBuf] | None = None  # pinned: one arena range per layer (k|v)
     d2h_event: torch.cuda.Event | None = None  # completes when the data is valid
 
     @property
     def nbytes(self) -> int:
-        return self.buf.size if self.buf is not None else self.flat.numel()
+        if self.bufs is not None:
+            return sum(b.size for b in self.bufs)
+        return self.flat.numel()
+
+    def layer_views(self) -> KV:
+        if self.bufs is None:
+            return self.layout.views(self.flat)
+        per = self.layout.tensor_bytes
+        out = []
+        for b in self.bufs:
+            t = b.tensor[: 2 * per].view(self.layout.dtype).view(2, *self.layout.shape)
+            out.append((t[0], t[1]))
+        return out
 
 
 @dataclass(eq=False)
@@ -71,7 +83,7 @@ class Transfer:
     def cpu_reserved(self) -> int:
         raise NotImplementedError
 
-    def can_alloc(self, nbytes: int) -> bool:
+    def can_alloc(self, nbytes: int, num_layers: int = 1) -> bool:
         raise NotImplementedError
 
     def has_pending(self) -> bool:
@@ -133,7 +145,7 @@ class SyncPageableTransfer(Transfer):
     def cpu_reserved(self) -> int:
         return self.used
 
-    def can_alloc(self, nbytes: int) -> bool:
+    def can_alloc(self, nbytes: int, num_layers: int = 1) -> bool:
         return self.used + nbytes <= self.capacity
 
     def _sync(self):
@@ -155,7 +167,7 @@ class SyncPageableTransfer(Transfer):
         self.stats["d2h_bytes"] += layout.total_bytes
         self.stats["d2h_host_block_ms"] += ms
         self.stats["d2h_count"] += 1
-        return CpuKV(layout, flat)
+        return CpuKV(layout, flat=flat)
 
     def restore(self, cpu: CpuKV) -> GpuRestore:
         t0 = time.perf_counter()
@@ -172,40 +184,72 @@ class SyncPageableTransfer(Transfer):
         self.used -= cpu.layout.total_bytes
 
 
-class SyncPinnedTransfer(Transfer):
-    name = "sync_pinned"
+class _PinnedTransfer(Transfer):
+    """Shared arena handling. Each layer's k|v pair gets its own arena range:
+    a whole-entry contiguous range fragmented the arena badly (entries of
+    varying length; ~15% fewer CPU hits than exact byte accounting)."""
 
     def __init__(self, device, capacity_bytes: int):
         super().__init__(device)
-        self.pool = PinnedPool(capacity_bytes)
+        self.pool = PinnedPool(capacity_bytes, alignment=64 << 10)
 
     def cpu_reserved(self) -> int:
         return self.pool.reserved_bytes
 
-    def can_alloc(self, nbytes: int) -> bool:
+    def can_alloc(self, nbytes: int, num_layers: int = 1) -> bool:
         self.pool.reclaim()
-        return self.pool.can_alloc(nbytes)
+        return self.pool.can_alloc_chunks(nbytes // num_layers, num_layers)
+
+    def _alloc(self, layout: KVLayout) -> list[PinnedBuf] | None:
+        bufs = []
+        for _ in range(layout.num_layers):
+            b = self.pool.alloc(2 * layout.tensor_bytes)
+            if b is None:
+                for x in bufs:
+                    self.pool.free(x)
+                return None
+            bufs.append(b)
+        return bufs
+
+    def _free_bufs(self, cpu: CpuKV, ev) -> None:
+        for b in cpu.bufs:
+            self.pool.free(b, ev)
+
+    @staticmethod
+    def _h2d(cpu: CpuKV, flat_gpu: torch.Tensor) -> None:
+        per = 2 * cpu.layout.tensor_bytes
+        for i, b in enumerate(cpu.bufs):
+            flat_gpu[i * per : (i + 1) * per].copy_(b.tensor[:per], non_blocking=True)
+
+    @staticmethod
+    def _d2h(cpu: CpuKV, kv: KV) -> None:
+        for (dk, dv), (k, v) in zip(cpu.layer_views(), kv):
+            dk.copy_(k, non_blocking=True)
+            dv.copy_(v, non_blocking=True)
+
+
+class SyncPinnedTransfer(_PinnedTransfer):
+    name = "sync_pinned"
 
     def offload(self, kv: KV) -> CpuKV | None:
         layout = KVLayout.of(kv)
         t0 = time.perf_counter()
-        buf = self.pool.alloc(layout.total_bytes)
-        if buf is None:
+        bufs = self._alloc(layout)
+        if bufs is None:
             return None
-        for (dk, dv), (k, v) in zip(layout.views(buf.tensor), kv):
-            dk.copy_(k, non_blocking=True)
-            dv.copy_(v, non_blocking=True)
+        cpu = CpuKV(layout, bufs=bufs)
+        self._d2h(cpu, kv)
         torch.cuda.current_stream(self.device).synchronize()
         self.stats["d2h_bytes"] += layout.total_bytes
         self.stats["d2h_host_block_ms"] += (time.perf_counter() - t0) * 1e3
         self.stats["d2h_count"] += 1
-        return CpuKV(layout, buf.tensor, buf)
+        return cpu
 
     def restore(self, cpu: CpuKV) -> GpuRestore:
         t0 = time.perf_counter()
         n = cpu.layout.total_bytes
         flat_gpu = torch.empty(n, dtype=torch.uint8, device=self.device)
-        flat_gpu.copy_(cpu.flat[:n], non_blocking=True)
+        self._h2d(cpu, flat_gpu)
         torch.cuda.current_stream(self.device).synchronize()
         self.stats["h2d_bytes"] += n
         self.stats["h2d_host_block_ms"] += (time.perf_counter() - t0) * 1e3
@@ -213,25 +257,17 @@ class SyncPinnedTransfer(Transfer):
         return GpuRestore(cpu.layout.views(flat_gpu), flat_gpu)
 
     def free_cpu(self, cpu: CpuKV, after=None) -> None:
-        self.pool.free(cpu.buf, after)
+        self._free_bufs(cpu, after)
 
 
-class AsyncTransfer(Transfer):
+class AsyncTransfer(_PinnedTransfer):
     name = "async"
     is_async = True
 
     def __init__(self, device, capacity_bytes: int):
-        super().__init__(device)
-        self.pool = PinnedPool(capacity_bytes)
+        super().__init__(device, capacity_bytes)
         self.d2h_stream = torch.cuda.Stream(self.device)
         self.h2d_stream = torch.cuda.Stream(self.device)
-
-    def cpu_reserved(self) -> int:
-        return self.pool.reserved_bytes
-
-    def can_alloc(self, nbytes: int) -> bool:
-        self.pool.reclaim()
-        return self.pool.can_alloc(nbytes)
 
     def has_pending(self) -> bool:
         return self.pool.has_pending()
@@ -244,24 +280,24 @@ class AsyncTransfer(Transfer):
     def offload(self, kv: KV) -> CpuKV | None:
         layout = KVLayout.of(kv)
         t0 = time.perf_counter()
-        buf = self.pool.alloc(layout.total_bytes)
-        if buf is None:
+        bufs = self._alloc(layout)
+        if bufs is None:
             return None
+        cpu = CpuKV(layout, bufs=bufs)
         compute = torch.cuda.current_stream(self.device)
         start = torch.cuda.Event(enable_timing=True)
         done = torch.cuda.Event(enable_timing=True)
         self.d2h_stream.wait_stream(compute)  # rule 1: see the final KV
         with torch.cuda.stream(self.d2h_stream):
             start.record()
-            for (dk, dv), (k, v) in zip(layout.views(buf.tensor), kv):
-                dk.copy_(k, non_blocking=True)
-                dv.copy_(v, non_blocking=True)
+            self._d2h(cpu, kv)
             done.record()
         self._timed.append(("d2h", start, done))
         self.stats["d2h_bytes"] += layout.total_bytes
         self.stats["d2h_issue_ms"] += (time.perf_counter() - t0) * 1e3
         self.stats["d2h_count"] += 1
-        return CpuKV(layout, buf.tensor, buf, d2h_event=done)
+        cpu.d2h_event = done
+        return cpu
 
     def restore(self, cpu: CpuKV) -> GpuRestore:
         t0 = time.perf_counter()
@@ -274,7 +310,7 @@ class AsyncTransfer(Transfer):
                 self.h2d_stream.wait_event(cpu.d2h_event)
             flat_gpu = torch.empty(n, dtype=torch.uint8, device=self.device)  # rule 2
             start.record()
-            flat_gpu.copy_(cpu.flat[:n], non_blocking=True)
+            self._h2d(cpu, flat_gpu)
             done.record()
         self._timed.append(("h2d", start, done))
         self.stats["h2d_bytes"] += n
@@ -294,7 +330,7 @@ class AsyncTransfer(Transfer):
         # The buffer may still be read by an H2D copy (``after``) or written by
         # its own D2H copy; release it only once the later one has finished.
         ev = after if after is not None else cpu.d2h_event
-        self.pool.free(cpu.buf, ev)
+        self._free_bufs(cpu, ev)
 
 
 def make_transfer(name: str, device, cpu_capacity_bytes: int) -> Transfer | None:

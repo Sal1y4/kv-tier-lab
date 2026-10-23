@@ -148,8 +148,8 @@ class SessionCacheManager:
         return False
 
     # ----------------------------------------------------------------- tiering
-    def _make_cpu_room(self, nbytes: int, protect: str | None) -> bool:
-        while not self.transfer.can_alloc(nbytes):
+    def _make_cpu_room(self, nbytes: int, protect: str | None, num_layers: int = 1) -> bool:
+        while not self.transfer.can_alloc(nbytes, num_layers):
             victim = next(
                 (e for e in self.entries.values() if e.state is State.CPU and e.sid != protect), None
             )
@@ -165,7 +165,7 @@ class SessionCacheManager:
         return True
 
     def _evict_from_gpu(self, e: Entry, protect: str | None) -> None:
-        if self.cpu_enabled and e.nbytes <= self.cfg.cpu_budget_bytes and self._make_cpu_room(e.nbytes, protect):
+        if self.cpu_enabled and e.nbytes <= self.cfg.cpu_budget_bytes and self._make_cpu_room(e.nbytes, protect, len(e.gpu_kv)):
             cpu = self.transfer.offload(e.gpu_kv)
             if cpu is not None:
                 e.cpu = cpu
