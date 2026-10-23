@@ -77,6 +77,12 @@ class Transfer:
     def has_pending(self) -> bool:
         return False
 
+    def warmup(self) -> None:
+        """Pre-allocate host memory so it is not paid inside a timed request."""
+        pool = getattr(self, "pool", None)
+        if pool is not None:
+            pool.warmup()
+
     def wait_one_pending(self) -> None:
         pass
 

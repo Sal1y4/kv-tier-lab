@@ -144,7 +144,7 @@ def test_stress_random_cycles_with_buffer_reuse(backend):
         scribble(8, 256)
         assert m.cpu_bytes() <= m.cfg.cpu_budget_bytes
     pool = m.transfer.pool
-    assert pool.stats["reuse"] > 0  # pinned buffers were actually recycled
+    assert pool.stats["alloc"] > 20 and pool.arena_bytes == pool.capacity  # ranges recycled in one arena
     m.clear()
     assert m.gpu_bytes() == 0 and pool.in_use_bytes == 0 and pool.pending_bytes == 0
 

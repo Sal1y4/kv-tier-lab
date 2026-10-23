@@ -135,6 +135,8 @@ def main():
                         run_id = f"{w}-g{budget_mb}-{pol}-r{rep}"
                         mgr, pf = build_manager(pol, ad.identity, ad.device, budget_mb * MB, args.cpu_budget_mb * MB)
                         ex = Executor(ad, mgr, prefetch_lookahead=pf)
+                        if mgr.transfer is not None:
+                            mgr.transfer.warmup()  # pinned arena registration is setup, not request cost
                         torch.cuda.empty_cache()
                         torch.cuda.synchronize()
                         t0 = time.perf_counter()
@@ -145,7 +147,8 @@ def main():
                         for r in recs:
                             freq.write(json.dumps({**cfg, **r}) + "\n")
                         s = summarize(recs, wall)
-                        s["pinned_pool"] = dict(getattr(mgr.transfer, "pool", None).stats) if hasattr(mgr.transfer, "pool") else None
+                        pool = getattr(mgr.transfer, "pool", None)
+                        s["pinned_pool"] = dict(pool.stats, arena_bytes=pool.arena_bytes) if pool is not None else None
                         s["mgr_stats_final"] = dict(mgr.stats)
                         fruns.write(json.dumps({**cfg, **s}) + "\n")
                         freq.flush()
