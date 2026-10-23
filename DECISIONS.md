@@ -77,3 +77,13 @@ with coalescing.
 No CUDA graphs or custom kernels. Consequence, measured: a forward has a
 ~17 ms floor (Python + 28 layers of launches), so short prefills are
 overhead-bound and the TTFT benefit of reuse only shows at longer histories.
+
+## D12. Async alone is not a TTFT win here; prefetch is
+Measured: on this WSL2 machine H2D and D2H on two streams do not run
+concurrently (`scripts/duplex_check.py`: 3.8 + 5.0 ms serial vs 8.4 ms
+together). Async offload issued at `release()` therefore delays the next
+request's restore, and async without prefetch has a ~3 ms higher revisit TTFT
+than sync-pinned (34.0 vs 30.7 ms, interleaved/512 MB). Its benefit is the
+host no longer blocking (11.5 s → 0 total). Prefetch during the previous
+request's decode is what takes the restore off the critical path (27.0 ms).
+We keep all variants in the comparison instead of reporting only the best.
