@@ -1,0 +1,21 @@
+{
+  "gpu-cpu-lru-sync": {
+    "miss": 4,
+    "cpu_hit": 8
+  },
+  "gpu-cpu-lru-sync-pinned": {
+    "miss": 4,
+    "cpu_hit": 8
+  },
+  "gpu-cpu-lru-async": {
+    "miss": 4,
+    "cpu_hit": 7,
+    "d2h_hit": 1
+  },
+  "gpu-cpu-lru-async-prefetch": {
+    "miss": 4,
+    "prefetch_hit": 5,
+    "cpu_hit": 2,
+    "d2h_hit": 1
+  }
+}

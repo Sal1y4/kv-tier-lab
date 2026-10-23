@@ -1,0 +1,20 @@
+{
+  "history_tokens": 162,
+  "retemplated_tokens": 155,
+  "common_prefix": 17,
+  "greedy_identical_per_turn": [
+    true,
+    true,
+    true
+  ],
+  "cached_text": [
+    "KV cache 是一种用于缓存键值对数据的内存结构，用于减少重复访问和提高数据访问效率。<|im_end|>",
+    "多轮对话需要保存 KV cache，以便在后续对话中快速访问和重复使用之前存储的键值对数据，从而提升整体性能和响应速度。<|im_end|>",
+    "如果显存不足，可以尝试使用内存映射（Memory Mapped File）来存储数据，或者使用分页缓存（Page Cache）来优化内存使用。<|im_end|>"
+  ],
+  "full_prefill_text": [
+    "KV cache 是一种用于缓存键值对数据的内存结构，用于减少重复访问和提高数据访问效率。<|im_end|>",
+    "多轮对话需要保存 KV cache，以便在后续对话中快速访问和重复使用之前存储的键值对数据，从而提升整体性能和响应速度。<|im_end|>",
+    "如果显存不足，可以尝试使用内存映射（Memory Mapped File）来存储数据，或者使用分页缓存（Page Cache）来优化内存使用。<|im_end|>"
+  ]
+}

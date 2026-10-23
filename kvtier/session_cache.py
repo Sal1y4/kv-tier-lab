@@ -63,6 +63,7 @@ class Entry:
     gpu_kv: KV | None = None
     cpu: CpuKV | None = None
     restore: GpuRestore | None = None  # for H2D
+    prefetched: bool = False  # restored ahead of its request
 
 
 @dataclass
@@ -89,6 +90,9 @@ class SessionCacheManager:
         self.transfer = transfer
         self.entries: "OrderedDict[str, Entry]" = OrderedDict()  # LRU: oldest first
         self.known: set[str] = set()  # sessions that were ever cached (miss attribution)
+        # A prefetched entry is pinned until its request acquires it; otherwise
+        # the release of the current request would LRU-evict it right away.
+        self.pinned: set[str] = set()
         self.stats: dict[str, float] = defaultdict(float)
 
     # ------------------------------------------------------------------ helpers
@@ -187,7 +191,12 @@ class SessionCacheManager:
             if used + nbytes <= budget:
                 return True
             victim = next(
-                (x for x in self.entries.values() if x.state is State.GPU and x.sid != protect), None
+                (
+                    x
+                    for x in self.entries.values()
+                    if x.state is State.GPU and x.sid != protect and x.sid not in self.pinned
+                ),
+                None,
             )
             if victim is not None:
                 self._evict_from_gpu(victim, protect)
@@ -204,6 +213,7 @@ class SessionCacheManager:
         always feeds at least one token and gets logits for the next one.
         """
         self.poll()
+        self.pinned.discard(sid)
         e = self.entries.get(sid)
         if e is None:
             action = "evicted_miss" if sid in self.known else "miss"
@@ -223,7 +233,7 @@ class SessionCacheManager:
 
         self.entries.pop(sid)
         if e.state is State.GPU:
-            kv, action = e.gpu_kv, "gpu_hit"
+            kv, action = e.gpu_kv, ("prefetch_hit" if e.prefetched else "gpu_hit")
         elif e.state is State.D2H:
             # Requested again while still being offloaded: the GPU copy is
             # still valid, so use it and let the pinned buffer be reclaimed
@@ -266,8 +276,13 @@ class SessionCacheManager:
             self.stats["oversize_gpu"] += 1
             self._evict_from_gpu(e, protect=None)
             return self.entries[sid].state.value if sid in self.entries else "dropped"
-        self._make_gpu_room(nbytes, protect=sid, wait_inflight=not is_async)
+        room = self._make_gpu_room(nbytes, protect=sid, wait_inflight=not is_async)
         self.entries[sid] = e
+        if not room:
+            # Everything else is pinned or in flight: this entry goes down a tier.
+            self.stats["release_no_room"] += 1
+            self._evict_from_gpu(e, protect=None)
+            return self.entries[sid].state.value if sid in self.entries else "dropped"
         over = self.gpu_bytes() - self.cfg.gpu_budget_bytes
         if over > 0:
             self.stats["gpu_overshoot_max"] = max(self.stats["gpu_overshoot_max"], over)
@@ -286,7 +301,9 @@ class SessionCacheManager:
             return False
         e.restore = self.transfer.restore(e.cpu)
         e.state = State.H2D
+        e.prefetched = True
         self.entries.move_to_end(sid)
+        self.pinned = {sid}  # lookahead of one request
         self.stats["prefetch"] += 1
         return True
 
@@ -304,4 +321,5 @@ class SessionCacheManager:
             self.transfer.synchronize()
         self.stats.clear()
         self.known.clear()
+        self.pinned.clear()
 

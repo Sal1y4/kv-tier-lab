@@ -205,3 +205,17 @@ def test_async_restored_buffer_not_recycled_while_compute_reads_it():
     expected = float(ref["a"][-1][1].float().sum())
     torch.cuda.synchronize()
     assert abs(float(total) - expected) <= 1e-3 * max(1.0, abs(expected))
+
+
+def test_prefetched_entry_is_pinned_until_acquired():
+    m = mgr("async", gpu_tokens=1000, cpu_tokens=8000)
+    m.release("a", list(range(900)), make_kv(900, seed=1))
+    m.release("b", list(range(900)), make_kv(900, seed=2))  # a -> CPU
+    m.transfer.synchronize()
+    m.poll()
+    assert m.prefetch("a")  # b -> CPU to make room
+    # The running request (c) finishes before a's request arrives.
+    placed = m.release("c", list(range(900)), make_kv(900, seed=3))
+    assert placed in ("d2h", "cpu") and m.stats["release_no_room"] == 1
+    assert m.entries["a"].state in (State.H2D, State.GPU)
+    assert m.acquire("a", list(range(901))).action == "prefetch_hit"

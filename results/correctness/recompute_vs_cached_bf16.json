@@ -1,0 +1,66 @@
+[
+  {
+    "sid": "t-s000",
+    "turn": 1,
+    "reused": 109,
+    "max_abs": 0.703125,
+    "mean_abs": 0.14949162304401398,
+    "argmax_equal": true
+  },
+  {
+    "sid": "t-s002",
+    "turn": 1,
+    "reused": 124,
+    "max_abs": 0.65625,
+    "mean_abs": 0.10105078667402267,
+    "argmax_equal": true
+  },
+  {
+    "sid": "t-s001",
+    "turn": 1,
+    "reused": 140,
+    "max_abs": 0.515625,
+    "mean_abs": 0.08358529210090637,
+    "argmax_equal": true
+  },
+  {
+    "sid": "t-s003",
+    "turn": 1,
+    "reused": 115,
+    "max_abs": 0.5,
+    "mean_abs": 0.0755443200469017,
+    "argmax_equal": true
+  },
+  {
+    "sid": "t-s002",
+    "turn": 2,
+    "reused": 202,
+    "max_abs": 0.5,
+    "mean_abs": 0.09000904858112335,
+    "argmax_equal": true
+  },
+  {
+    "sid": "t-s001",
+    "turn": 2,
+    "reused": 227,
+    "max_abs": 0.46875,
+    "mean_abs": 0.07519639283418655,
+    "argmax_equal": true
+  },
+  {
+    "sid": "t-s000",
+    "turn": 2,
+    "reused": 213,
+    "max_abs": 0.6162109375,
+    "mean_abs": 0.1145465075969696,
+    "argmax_equal": true
+  },
+  {
+    "sid": "t-s003",
+    "turn": 2,
+    "reused": 221,
+    "max_abs": 0.494140625,
+    "mean_abs": 0.08058903366327286,
+    "argmax_equal": true
+  }
+]
