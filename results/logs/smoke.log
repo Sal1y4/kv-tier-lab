@@ -1,0 +1,5 @@
+interleaved-g512-full-prefill-r0                 wall= 80.88s ttft_p50=  42.04 p95=  74.97 recompute=148621 h2d= 0.00G d2h= 0.00G fail=0 {'miss': 16, 'evicted_miss': 112}
+interleaved-g512-gpu-cpu-lru-sync-r0             wall= 91.89s ttft_p50=  44.62 p95=  76.54 recompute= 30126 h2d=12.38G d2h=19.60G fail=0 {'miss': 16, 'cpu_hit': 94, 'gpu_hit': 4, 'evicted_miss': 14}
+interleaved-g512-gpu-cpu-lru-sync-pinned-r0      wall= 80.58s ttft_p50=  32.24 p95=  75.04 recompute= 37661 h2d=11.57G d2h=19.60G fail=0 {'miss': 16, 'cpu_hit': 90, 'gpu_hit': 4, 'evicted_miss': 18}
+interleaved-g512-gpu-cpu-lru-async-r0            wall= 80.36s ttft_p50=  35.14 p95=  76.70 recompute= 37661 h2d=11.41G d2h=19.60G fail=0 {'miss': 16, 'cpu_hit': 89, 'gpu_hit': 4, 'd2h_hit': 1, 'evicted_miss': 18}
+interleaved-g512-gpu-cpu-lru-async-prefetch-r0   wall= 78.93s ttft_p50=  27.66 p95=  75.87 recompute= 35638 h2d=11.84G d2h=19.65G fail=0 {'miss': 16, 'prefetch_hit': 92, 'gpu_hit': 3, 'evicted_miss': 17}
