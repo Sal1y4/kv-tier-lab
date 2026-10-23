@@ -123,7 +123,8 @@ class Executor:
             cached_tokens=res.cached_tokens,
             reused_tokens=res.reused_tokens,
             prefill_tokens=len(feed),
-            recompute_tokens=max(0, len(history) - res.reused_tokens),
+            # prior-context tokens prefilled again (the previous turn's last token never has KV and is not counted)
+            recompute_tokens=max(0, len(history) - 1 - res.reused_tokens) if history else 0,
             action=res.action,
             partial=res.partial,
             placed=placed,

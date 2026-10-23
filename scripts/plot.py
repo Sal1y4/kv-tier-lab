@@ -114,17 +114,33 @@ def plot_bench(bench: Path, out: Path, metric: str, title: str, fname: str):
         ax.set_xticks(range(len(budgets)), [f"GPU idle budget\n{b} MB" for b in budgets])
         ax.set_title(w, color=TEXT, fontsize=10, loc="left")
         ax.set_ylabel("ms", color=TEXT2)
-    axes[0][0].legend(frameon=False, fontsize=7, labelcolor=TEXT2, loc="upper left")
+    handles, labels = axes[0][0].get_legend_handles_labels()
     fig.suptitle(title, color=TEXT, fontsize=11, x=0.01, ha="left")
-    fig.tight_layout()
+    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0.93), ncol=len(policies),
+               frameon=False, fontsize=8, labelcolor=TEXT2)
+    fig.tight_layout(rect=(0, 0, 1, 0.86))
     fig.savefig(out / fname, dpi=160)
     plt.close(fig)
 
 
+def history_recompute(bench: Path) -> dict:
+    """Prior-context tokens prefilled again, per run. The runner's
+    ``recompute_tokens`` also counts the one last generated token of the previous
+    turn, which never has KV and is always fed; that token is excluded here."""
+    out = defaultdict(int)
+    with open(bench / "requests.jsonl") as f:
+        for line in f:
+            r = json.loads(line)
+            if r.get("ok") and r["history_tokens"] > 0:
+                out[r["run_id"]] += max(0, r["history_tokens"] - 1 - r["reused_tokens"])
+    return out
+
+
 def bench_table(bench: Path) -> str:
     runs, groups = load_runs(bench)
+    hr = history_recompute(bench)
     keys = sorted(groups, key=lambda k: (k[0], k[1], POLICY_ORDER.index(k[2]) if k[2] in POLICY_ORDER else 99))
-    lines = ["| workload | GPU budget MB | policy | runs | wall s | TTFT p50 ms | TTFT p95 ms | revisit TTFT p50 | recompute tokens | H2D GB | D2H GB | host blocked on copies ms | failed |",
+    lines = ["| workload | GPU budget MB | policy | runs | wall s | TTFT p50 ms | TTFT p95 ms | revisit TTFT p50 | history tokens recomputed | H2D GB | D2H GB | host blocked on copies ms | failed |",
              "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for k in keys:
         g = groups[k]
@@ -136,7 +152,7 @@ def bench_table(bench: Path) -> str:
         blocked = statistics.mean(r["d2h_host_block_ms"] + r["h2d_host_block_ms"] + r["wait_d2h_ms"] for r in g)
         lines.append(
             f"| {k[0]} | {k[1]} | {k[2]} | {len(g)} | {wall/1e3:.2f} ± {ws/1e3:.2f} | {p50:.1f} ± {s50:.1f} | {p95:.1f} ± {s95:.1f} | "
-            f"{rv:.1f} | {statistics.mean(r['recompute_tokens'] for r in g):.0f} | "
+            f"{rv:.1f} | {statistics.mean(hr[r['run_id']] for r in g):.0f} | "
             f"{statistics.mean(r['h2d_bytes'] for r in g)/2**30:.2f} | {statistics.mean(r['d2h_bytes'] for r in g)/2**30:.2f} | "
             f"{blocked:.0f} | {sum(r['n_failed'] for r in g)} |")
     return "\n".join(lines)
