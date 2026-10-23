@@ -1,0 +1,105 @@
+{
+  "provenance": {
+    "time": "2026-10-23T23:59:06+0900",
+    "git_commit": "6565aed3bf43c0228d9c89d41a7d41de09ab263c",
+    "git_dirty": false,
+    "torch": "2.11.0+cu128",
+    "transformers": "4.57.1",
+    "gpu": "NVIDIA GeForce RTX 5070",
+    "gpu_uuid": "99c3ad5c-64d1-8093-ae16-d657a506b840",
+    "gpu_total_memory": 12820480000,
+    "model": "Qwen/Qwen3-0.6B",
+    "revision": "c1899de289a04d12100db370d81485cdf75e47ca",
+    "dtype": "bfloat16",
+    "attn": "sdpa",
+    "bytes_per_token": 114688
+  },
+  "window": "interleaved requests 48..51, GPU budget 512 MB, CPU 3072 MB",
+  "gpu-cpu-lru-sync-pinned": {
+    "HtoD": {
+      "copy_us": 9008.289306640625,
+      "overlapped_us": 0.0,
+      "overlap_ratio": 0.0,
+      "n": 212
+    },
+    "DtoH": {
+      "copy_us": 14351.671875,
+      "overlapped_us": 0.0,
+      "overlap_ratio": 0.0,
+      "n": 352
+    },
+    "kernel_us": 653818.53125,
+    "ttft_ms": [
+      42.62,
+      56.47,
+      42.75,
+      29.18
+    ],
+    "actions": [
+      "cpu_hit",
+      "gpu_hit",
+      "cpu_hit",
+      "cpu_hit"
+    ],
+    "window_us": 3256846.4580078125,
+    "kernel_busy_frac": 0.20075202797553302
+  },
+  "gpu-cpu-lru-async": {
+    "HtoD": {
+      "copy_us": 8449.967041015625,
+      "overlapped_us": 0.0,
+      "overlap_ratio": 0.0,
+      "n": 207
+    },
+    "DtoH": {
+      "copy_us": 14827.29736328125,
+      "overlapped_us": 507.09716796875,
+      "overlap_ratio": 0.034200242670288664,
+      "n": 352
+    },
+    "kernel_us": 648382.2316894531,
+    "ttft_ms": [
+      29.72,
+      37.07,
+      43.95,
+      37.15
+    ],
+    "actions": [
+      "cpu_hit",
+      "gpu_hit",
+      "cpu_hit",
+      "cpu_hit"
+    ],
+    "window_us": 3321619.9079589844,
+    "kernel_busy_frac": 0.19520060983975154
+  },
+  "gpu-cpu-lru-async-prefetch": {
+    "HtoD": {
+      "copy_us": 8074.95068359375,
+      "overlapped_us": 305.56982421875,
+      "overlap_ratio": 0.03784169540992867,
+      "n": 202
+    },
+    "DtoH": {
+      "copy_us": 14637.888427734375,
+      "overlapped_us": 1741.108642578125,
+      "overlap_ratio": 0.1189453418212459,
+      "n": 351
+    },
+    "kernel_us": 652341.7185058594,
+    "ttft_ms": [
+      31.77,
+      43.25,
+      25.16,
+      28.39
+    ],
+    "actions": [
+      "cpu_hit",
+      "gpu_hit",
+      "prefetch_hit",
+      "prefetch_hit"
+    ],
+    "window_us": 3794578.9729003906,
+    "kernel_busy_frac": 0.17191412358648087
+  }
+}

@@ -95,13 +95,16 @@ def run(ad, policy, gpu_mb, cpu_mb, narrate=True):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--policy", default="gpu-cpu-lru-async-prefetch")
-    ap.add_argument("--gpu-mb", type=int, default=200)
+    ap.add_argument("--gpu-mb", type=int, default=350)
     ap.add_argument("--cpu-mb", type=int, default=1024)
     ap.add_argument("--compare", action="store_true")
     args = ap.parse_args()
     with gpu_lock():
         ad = ModelAdapter()
-        run(ad, "full-prefill", 0, 0, narrate=False)  # warmup
+        # warmup: both code paths (full prefill, and prefill on top of a cache),
+        # so lazily loaded CUDA kernels are not charged to the first narrated turns
+        run(ad, "full-prefill", 0, 0, narrate=False)
+        run(ad, args.policy, args.gpu_mb, args.cpu_mb, narrate=False)
         if not args.compare:
             run(ad, args.policy, args.gpu_mb, args.cpu_mb)
             return
@@ -110,8 +113,10 @@ def main():
         print(f"\n{'turn':>4} {'session':8} {'full-prefill TTFT':>18} {args.policy + ' TTFT':>36}")
         for x, y in zip(a, b):
             print(f"{x['turn']:>4} {x['sid']:8} {x['ttft_ms']:>15.1f} ms {y['ttft_ms']:>33.1f} ms  ({LABEL.get(y['action'], y['action'])})")
-        same = sum(x["out_tokens"] == y["out_tokens"] for x, y in zip(a, b))
-        print(f"\nidentical greedy outputs: {same}/{len(a)} turns")
+        same = [x["out_tokens"] == y["out_tokens"] for x, y in zip(a, b)]
+        print(f"\nidentical greedy outputs: {sum(same)}/{len(a)} turns"
+              + ("" if all(same) else f" (differs at turn {[i for i, v in enumerate(same) if not v]}: bf16 reduction order"
+                 " differs between incremental and full prefill, see tests/test_gpu_model.py)"))
 
 
 if __name__ == "__main__":

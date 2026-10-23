@@ -1,0 +1,53 @@
+
+=== policy=full-prefill  GPU idle budget=0 MB  CPU=0 MB  (KV = 112 KB/token) ===
+[0] alice  new session              reused     0  prefilled  1491  TTFT   42.5 ms  | tiers: -
+      > Your notes highlight the key GPU memory hierarchy components: registers, shared memory, L2 cache, and HBM, emp
+[1] bob    new session              reused     0  prefilled  2569  TTFT   80.3 ms  | tiers: -
+      > Yes, the loss is decreasing over time, as each step loss is consistently 2.31 with a learning rate of 3e-4 and
+[2] carol  new session              reused     0  prefilled  2090  TTFT   62.9 ms  | tiers: -
+      > The systems listed focus on KV cache storage, with vLLM, SGLang, and TensorRT-LLM all being designed to handle
+[3] alice  recomputed               reused     0  prefilled  1544  TTFT   50.7 ms  | tiers: -
+      > The fastest level is HBM (High Bandwidth Memory), followed by L2 cache, shared memory, and registers.
+[4] bob    recomputed               reused     0  prefilled  2637  TTFT   80.7 ms  | tiers: -
+      > The learning rate is set to $3 \times 10^{-4}$. This value is consistent across all steps in the log, indicati
+[5] carol  recomputed               reused     0  prefilled  2154  TTFT   62.8 ms  | tiers: -
+      > None of the listed systems are explicitly identified as being from Berkeley.
+[6] alice  recomputed               reused     0  prefilled  1589  TTFT   50.5 ms  | tiers: -
+      > The largest level is HBM, followed by L2 cache, shared memory, and registers.
+[7] bob    recomputed               reused     0  prefilled  2699  TTFT   82.4 ms  | tiers: -
+      > One thing to try next could be to increase the learning rate slightly to explore different optimization strate
+[8] carol  recomputed               reused     0  prefilled  2191  TTFT   64.4 ms  | tiers: -
+      > The list contains systems focused on serving systems, including vLLM, SGLang, TensorRT-LLM, and LMCache, all o
+
+=== policy=gpu-cpu-lru-async-prefetch  GPU idle budget=350 MB  CPU=1024 MB  (KV = 112 KB/token) ===
+[0] alice  new session              reused     0  prefilled  1491  TTFT   79.4 ms  | tiers: alice:GPU
+      > Your notes highlight the key GPU memory hierarchy components: registers, shared memory, L2 cache, and HBM, emp
+[1] bob    new session              reused     0  prefilled  2569  TTFT   80.1 ms  | tiers: alice:CPU bob:GPU
+      > Yes, the loss is decreasing over time, as each step loss is consistently 2.31 with a learning rate of 3e-4 and
+[2] carol  new session              reused     0  prefilled  2090  TTFT   64.0 ms  | tiers: bob:CPU alice:GPU carol:CPU
+      > The systems listed focus on KV cache storage, with vLLM, SGLang, and TensorRT-LLM all being designed to handle
+[3] alice  prefetched               reused  1524  prefilled    20  TTFT   21.5 ms  | tiers: carol:CPU bob:GPU alice:CPU
+      > The fastest level is HBM (High Bandwidth Memory), followed by L2 cache, shared memory, and registers.
+[4] bob    prefetched               reused  2616  prefilled    21  TTFT   24.4 ms  | tiers: alice:CPU carol:GPU bob:CPU
+      > The learning rate is set to $3 \times 10^{-4}$. This value is consistent across all steps in the log, indicati
+[5] carol  prefetched               reused  2134  prefilled    20  TTFT   24.5 ms  | tiers: bob:CPU alice:GPU carol:CPU
+      > None of the listed systems are explicitly identified as being from Berkeley.
+[6] alice  prefetched               reused  1568  prefilled    21  TTFT   38.4 ms  | tiers: carol:CPU bob:GPU alice:CPU
+      > The largest level is HBM, followed by L2 cache, shared memory, and registers.
+[7] bob    prefetched               reused  2677  prefilled    22  TTFT   24.4 ms  | tiers: alice:CPU carol:GPU bob:CPU
+      > One thing to try next could be to increase the learning rate slightly to explore different optimization strate
+[8] carol  prefetched               reused  2167  prefilled    24  TTFT   24.2 ms  | tiers: alice:CPU bob:CPU carol:GPU
+      > The list contains systems focused on serving systems, including vLLM, SGLang, TensorRT-LLM, and LMCache, all o
+
+turn session   full-prefill TTFT      gpu-cpu-lru-async-prefetch TTFT
+   0 alice               42.5 ms                              79.4 ms  (new session)
+   1 bob                 80.3 ms                              80.1 ms  (new session)
+   2 carol               62.9 ms                              64.0 ms  (new session)
+   3 alice               50.7 ms                              21.5 ms  (prefetched)
+   4 bob                 80.7 ms                              24.4 ms  (prefetched)
+   5 carol               62.8 ms                              24.5 ms  (prefetched)
+   6 alice               50.5 ms                              38.4 ms  (prefetched)
+   7 bob                 82.4 ms                              24.4 ms  (prefetched)
+   8 carol               64.4 ms                              24.2 ms  (prefetched)
+
+identical greedy outputs: 8/9 turns (differs at turn [7]: bf16 reduction order differs between incremental and full prefill, see tests/test_gpu_model.py)
